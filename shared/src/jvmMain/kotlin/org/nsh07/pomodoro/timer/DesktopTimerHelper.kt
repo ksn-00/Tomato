@@ -24,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.nsh07.pomodoro.data.StateRepository
 import org.nsh07.pomodoro.service.TimerHelper
 import org.nsh07.pomodoro.service.TimerManager
@@ -38,6 +40,7 @@ class DesktopTimerHelper(
     private val timerScope = CoroutineScope(Dispatchers.IO + job)
     private val skipScope = CoroutineScope(Dispatchers.IO + job)
 
+    private val alarmLock = Mutex()
     private var autoAlarmStopScope: Job? = null
 
     private val _timerState by lazy { stateRepository.timerState }
@@ -57,6 +60,10 @@ class DesktopTimerHelper(
                     onCompletion = { },
                     setDoNotDisturb = { }
                 )
+            }
+
+            is TimerAction.FinishAlarm -> skipScope.launch {
+                stopAlarm(startNext = action.startNext)
             }
 
             TimerAction.StopAlarm -> skipScope.launch { stopAlarm() }
@@ -93,9 +100,7 @@ class DesktopTimerHelper(
     private fun showTimerNotification(complete: Boolean = false) {
         if (complete) {
             startAlarm()
-            _timerState.update { currentState ->
-                currentState.copy(alarmRinging = true)
-            }
+            _timerState.update { it.copy(alarmMode = it.timerMode) }
         }
     }
 
@@ -109,30 +114,31 @@ class DesktopTimerHelper(
 
         if (settingsState.alarmEnabled) mp3Player.play()
 
-        autoAlarmStopScope = CoroutineScope(Dispatchers.IO).launch {
+        autoAlarmStopScope = skipScope.launch {
             delay((1 * 60 * 1000).milliseconds)
             stopAlarm(fromAutoStop = true)
         }
     }
 
-    private suspend fun stopAlarm(fromAutoStop: Boolean = false) {
+    private suspend fun stopAlarm(
+        fromAutoStop: Boolean = false,
+        startNext: Boolean? = null
+    ) = alarmLock.withLock {
+        if (!_timerState.value.alarmRinging) return@withLock
         val settingsState = _settingsState.value
-        autoAlarmStopScope?.cancel()
+        if (!fromAutoStop) autoAlarmStopScope?.cancel()
 
         if (settingsState.alarmEnabled) {
             mp3Player.stop()
         }
 
-//        activityCallbacks.activityTurnScreenOn(false)
-
-        _timerState.update { currentState ->
-            currentState.copy(alarmRinging = false)
-        }
-
-        showTimerNotification(complete = false)
+        _timerState.update { it.copy(alarmMode = null) }
 
         val currentTopic = stateRepository.currentTopic.value
-        if (currentTopic.autostartNextSession && !fromAutoStop)  // auto start next session
-            toggleTimer()
+        when {
+            startNext == false -> timerManager.resetTimer {}
+            startNext ?: (currentTopic.autostartNextSession && !fromAutoStop) -> toggleTimer()
+            else -> Unit
+        }
     }
 }

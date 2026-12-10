@@ -1,0 +1,3 @@
+- Show Focus ended or Rest ended when the timer finishes, with Start next and Reset actions.
+- Drain the focus ring as the timer counts down.
+- Configure when the statistics day starts and edit daily focus breakdowns.

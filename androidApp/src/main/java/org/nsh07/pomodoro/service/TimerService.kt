@@ -44,6 +44,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.koin.android.ext.android.inject
 import org.koin.core.component.KoinComponent
 import org.nsh07.pomodoro.R
@@ -74,6 +76,7 @@ class TimerService : Service(), KoinComponent {
     private val timerScope = CoroutineScope(Dispatchers.IO + job)
     private val skipScope = CoroutineScope(Dispatchers.IO + job)
 
+    private val alarmLock = Mutex()
     private var autoAlarmStopScope: Job? = null
 
     private var alarm: MediaPlayer? = null
@@ -183,7 +186,11 @@ class TimerService : Service(), KoinComponent {
                 if (!resumeRestoredTimer() && !wasForeground) stopSelf()
             }
 
-            Actions.STOP_ALARM.toString() -> stopAlarm()
+            Actions.STOP_ALARM.toString() -> skipScope.launch { stopAlarm() }
+
+            Actions.START_NEXT.toString() -> skipScope.launch { stopAlarm(startNext = true) }
+
+            Actions.RESET_AFTER_ALARM.toString() -> skipScope.launch { stopAlarm(startNext = false) }
 
             Actions.UPDATE_ALARM_TONE.toString() -> updateAlarmTone()
         }
@@ -324,9 +331,7 @@ class TimerService : Service(), KoinComponent {
 
         if (complete) {
             startAlarm()
-            _timerState.update { currentState ->
-                currentState.copy(alarmRinging = true)
-            }
+            _timerState.update { it.copy(alarmMode = timerState.timerMode) }
         }
     }
 
@@ -389,7 +394,7 @@ class TimerService : Service(), KoinComponent {
 
         activityCallbacks.activityTurnScreenOn(true)
 
-        autoAlarmStopScope = CoroutineScope(Dispatchers.IO).launch {
+        autoAlarmStopScope = skipScope.launch {
             delay((1 * 60 * 1000).milliseconds)
             stopAlarm(fromAutoStop = true)
         }
@@ -419,15 +424,18 @@ class TimerService : Service(), KoinComponent {
     /**
      * Stops ringing the alarm and vibration, and performs related necessary actions
      *
-     * @param fromAutoStop Whether the function was triggered automatically by the program instead of
-     * intentionally by the user
+     * @param startNext The fullscreen choice. A null value uses the existing stop-alarm behavior.
      */
-    fun stopAlarm(fromAutoStop: Boolean = false) {
+    private suspend fun stopAlarm(
+        fromAutoStop: Boolean = false,
+        startNext: Boolean? = null
+    ) = alarmLock.withLock {
+        if (!_timerState.value.alarmRinging) return@withLock
         updateProgressSegments() // Make sure notification style is initialized
 
         val settingsState = _settingsState.value
         val currentTopic = stateRepository.currentTopic.value
-        autoAlarmStopScope?.cancel()
+        if (!fromAutoStop) autoAlarmStopScope?.cancel()
 
         if (settingsState.alarmEnabled) {
             alarm?.let { player ->
@@ -446,9 +454,15 @@ class TimerService : Service(), KoinComponent {
 
         activityCallbacks.activityTurnScreenOn(false)
 
-        _timerState.update { currentState ->
-            currentState.copy(alarmRinging = false)
+        _timerState.update { it.copy(alarmMode = null) }
+
+        if (startNext == false) {
+            timerManager.resetTimer(::updateProgressSegments)
+            updateWidget()
+            stopForegroundService()
+            return@withLock
         }
+
         notificationBuilder.clearActions().addTimerActions(
             this,
             getString(R.string.start_next)
@@ -461,13 +475,8 @@ class TimerService : Service(), KoinComponent {
             }, paused = true, complete = false
         )
 
-        // Off the main thread like every other action, since starting writes the session out
-        if (currentTopic.autostartNextSession && !fromAutoStop)  // auto start next session
-            skipScope.launch { toggleTimer() }
-
-        CoroutineScope(Dispatchers.IO).launch {
-            updateWidget()
-        }
+        if (startNext ?: (currentTopic.autostartNextSession && !fromAutoStop)) toggleTimer()
+        updateWidget()
     }
 
     private fun initializeMediaPlayer(): MediaPlayer? {
@@ -547,7 +556,7 @@ class TimerService : Service(), KoinComponent {
     }
 
     enum class Actions {
-        TOGGLE, SKIP, RESET, UNDO_RESET, EXPIRE, RESUME, STOP_ALARM, UPDATE_ALARM_TONE
+        TOGGLE, SKIP, RESET, UNDO_RESET, EXPIRE, RESUME, STOP_ALARM, START_NEXT, RESET_AFTER_ALARM, UPDATE_ALARM_TONE
     }
 
     companion object {

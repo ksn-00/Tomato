@@ -123,6 +123,13 @@ android {
     }
 }
 
+androidComponents {
+    onVariants(selector().withName("fossDebug")) { variant ->
+        val output = variant.outputs.single()
+        output.outputFileName.set(output.versionName.map { "Tomato-v$it-foss-debug.apk" })
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)

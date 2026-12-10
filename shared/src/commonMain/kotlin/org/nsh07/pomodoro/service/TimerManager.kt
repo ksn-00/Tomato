@@ -531,7 +531,7 @@ class TimerManager(
     /**
      * Stops the timer and puts it back at the start of the first focus interval.
      */
-    suspend fun resetTimer(onCompletion: () -> Unit) {
+    suspend fun resetTimer(onCompletion: () -> Unit) = expiryLock.withLock {
         val currentTopic = stateRepository.currentTopic.value
 
         timerJob?.cancel()

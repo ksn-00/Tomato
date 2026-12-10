@@ -70,7 +70,7 @@ fun SharedTransitionScope.TimerProgressIndicator(
     val density = LocalDensity.current
     if (timerState.timerMode == TimerMode.FOCUS) {
         CircularProgressIndicator(
-            progress = displayProgress,
+            progress = { 1f - displayProgress().coerceIn(0f, 1f) },
             modifier = Modifier
                 .sharedBounds(
                     sharedContentState = rememberSharedContentState("focus progress"),

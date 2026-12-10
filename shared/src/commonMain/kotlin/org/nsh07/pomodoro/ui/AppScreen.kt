@@ -388,12 +388,19 @@ fun AppScreen(
         }
 
         AnimatedVisibility(
-            visible = uiState.alarmRinging,
+            visible = uiState.alarmRinging && !uiState.timerRunning,
             enter = fadeIn(motionScheme.defaultEffectsSpec()) + slideInVertically(motionScheme.slowSpatialSpec()) { -it },
             exit = fadeOut(motionScheme.defaultEffectsSpec()) + slideOutVertically(motionScheme.slowSpatialSpec()) { -it }
         ) {
-            AlarmDialog {
-                timerViewModel.onAction(TimerAction.StopAlarm)
+            val completedMode = remember { uiState.alarmMode }
+            SeededTheme(currentTopic.color) {
+                AlarmDialog(
+                    completedMode = completedMode,
+                    enabled = uiState.alarmRinging && !uiState.timerRunning,
+                    onFinishAlarm = { startNext ->
+                        timerViewModel.onAction(TimerAction.FinishAlarm(startNext))
+                    }
+                )
             }
         }
 

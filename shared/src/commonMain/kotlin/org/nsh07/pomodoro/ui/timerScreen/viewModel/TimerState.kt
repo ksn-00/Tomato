@@ -32,9 +32,11 @@ data class TimerState(
     val showBrandTitle: Boolean = true,
     val currentFocusCount: Int = 1,
     val totalFocusCount: Int = 4,
-    val alarmRinging: Boolean = false,
+    val alarmMode: TimerMode? = null,
     val infiniteFocus: Boolean = false
 ) {
+    val alarmRinging: Boolean get() = alarmMode != null
+
     /**
      * Whether the timer has been moved off its reset state, which is when the topic must not be
      * switched or edited

@@ -24,6 +24,8 @@ sealed interface TimerAction {
     data class SetInfiniteFocus(val value: Boolean) : TimerAction
     data class SetTopic(val topic: Topic) : TimerAction
 
+    data class FinishAlarm(val startNext: Boolean) : TimerAction
+
     data object ResetTimer : TimerAction
     data object UndoReset : TimerAction
     data object StopAlarm : TimerAction

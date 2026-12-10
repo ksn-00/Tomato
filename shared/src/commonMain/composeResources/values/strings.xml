@@ -126,6 +126,9 @@
     <string name="sound">Sound</string>
     <string name="start">Start</string>
     <string name="start_next">Start next</string>
+    <string name="focus_ended">Focus ended</string>
+    <string name="rest_ended">Rest ended</string>
+    <string name="reset">Reset</string>
     <string name="stats">Stats</string>
     <string name="stop">Stop</string>
     <string name="stop_alarm">Stop alarm</string>

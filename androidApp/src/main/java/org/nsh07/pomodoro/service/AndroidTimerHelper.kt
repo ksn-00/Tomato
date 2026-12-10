@@ -34,6 +34,8 @@ class AndroidTimerHelper(private val context: Context) : TimerHelper {
             TimerAction.ResetTimer -> TimerService.Actions.RESET
             TimerAction.UndoReset -> TimerService.Actions.UNDO_RESET
             is TimerAction.SkipTimer -> TimerService.Actions.SKIP
+            is TimerAction.FinishAlarm ->
+                if (action.startNext) TimerService.Actions.START_NEXT else TimerService.Actions.RESET_AFTER_ALARM
             TimerAction.StopAlarm -> TimerService.Actions.STOP_ALARM
             TimerAction.ToggleTimer -> TimerService.Actions.TOGGLE
             else -> {

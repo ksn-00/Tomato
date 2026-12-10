@@ -38,7 +38,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          path: ./androidApp/build/outputs/apk/foss/debug/androidApp-foss-debug.apk
+          path: ./androidApp/build/outputs/apk/foss/debug/Tomato-v*-foss-debug.apk
 
   build-linux:
     runs-on: ubuntu-latest
