@@ -21,7 +21,10 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.material3.MaterialTheme.typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -84,13 +87,20 @@ class TodayAppWidget : GlanceAppWidget(), KoinComponent {
         id: GlanceId
     ) {
         val statRepository: StatRepository = get()
-        val stat = statRepository.getTodayStat().first()
-            ?: Stat(statRepository.observeToday().first(), Topic.DEFAULT_TOPIC_ID, 0, 0, 0, 0, 0)
+        val stats = statRepository.getTodayStat()
+        val initialStat = stats.first()
+        val dates = statRepository.observeToday()
+        val initialDate = initialStat?.date ?: dates.first()
 
         provideContent {
+            val stat by stats.collectAsState(initialStat)
+            val date by dates.collectAsState(initialDate)
+            val current = stat?.takeIf { it.date == date } ?: remember(date) {
+                Stat(date, Topic.DEFAULT_TOPIC_ID, 0, 0, 0, 0, 0)
+            }
             key(LocalSize.current) {
                 GlanceTheme {
-                    Content(stat)
+                    Content(current)
                 }
             }
         }

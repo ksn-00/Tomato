@@ -66,6 +66,9 @@ sealed class Screen : NavKey {
 
         @Serializable
         object LastYear : Stats()
+
+        @Serializable
+        object DailyBreakdown : Stats()
     }
 }
 

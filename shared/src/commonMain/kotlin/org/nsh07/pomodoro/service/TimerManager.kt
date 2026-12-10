@@ -20,6 +20,7 @@ package org.nsh07.pomodoro.service
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -27,10 +28,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.nsh07.pomodoro.data.StatRepository
 import org.nsh07.pomodoro.data.StateRepository
 import org.nsh07.pomodoro.data.Topic
+import org.nsh07.pomodoro.data.TrackedInterval
 import org.nsh07.pomodoro.ui.timerScreen.viewModel.TimerMode
 import org.nsh07.pomodoro.ui.timerScreen.viewModel.TimerState
 import org.nsh07.pomodoro.utils.millisecondsToStr
@@ -43,6 +46,7 @@ class TimerManager(
     private val statRepository: StatRepository,
     private val currentTime: () -> Long,
     private val stateStore: TimerStateStore = TimerStateStore.None,
+    private val wallTime: () -> Long = System::currentTimeMillis,
     /**
      * Platform hook that schedules a wakeup at the given value of [currentTime], or cancels the
      * pending wakeup when passed `null`. The wakeup must call [expireIntervalIfDue].
@@ -65,6 +69,8 @@ class TimerManager(
     private var pauseTime = 0L
     private var pauseDuration = 0L
     private var lastSavedDuration = 0L
+    // Map monotonic readings to wall time consistently across saves within a run.
+    private var wallTimeOffset = 0L
 
     private val timerStateSnapshot by lazy { stateRepository.timerStateSnapshot }
     private var hasSnapshot = false
@@ -99,7 +105,8 @@ class TimerManager(
                 pauseDuration = pauseDuration,
                 lastSavedDuration = lastSavedDuration,
                 timerRunning = _timerState.value.timerRunning,
-                infiniteFocus = _timerState.value.infiniteFocus
+                infiniteFocus = _timerState.value.infiniteFocus,
+                wallTimeOffset = wallTimeOffset
             )
         )
     }
@@ -117,6 +124,7 @@ class TimerManager(
         pauseTime = stored.pauseTime
         pauseDuration = stored.pauseDuration
         lastSavedDuration = stored.lastSavedDuration
+        wallTimeOffset = stored.wallTimeOffset ?: (wallTime() - now)
 
         val infiniteLabel = getString(Res.string.infinite)
         _timerState.update {
@@ -138,11 +146,12 @@ class TimerManager(
      * Time actually spent in the current interval, measured with the monotonic clock provided by
      * [currentTime].
      */
-    private fun elapsedInInterval(): Long {
+    private fun elapsedInInterval(now: Long = intervalClock()): Long {
         if (startTime == 0L) return 0L
-        val now = if (pauseTime != 0L) pauseTime else currentTime()
         return (now - startTime - pauseDuration).coerceAtLeast(0L)
     }
+
+    private fun intervalClock() = if (pauseTime != 0L) pauseTime else currentTime()
 
     /** Time left in the current interval. Negative once the interval is over. */
     private fun remainingInInterval(): Long {
@@ -184,6 +193,7 @@ class TimerManager(
         pauseTime = 0L
         pauseDuration = 0L
         startTime = if (startNow) currentTime() else 0L
+        if (startNow) wallTimeOffset = wallTime() - startTime
     }
 
     /**
@@ -194,8 +204,11 @@ class TimerManager(
             startTime = currentTime()
             pauseTime = 0L
             pauseDuration = 0L
+            wallTimeOffset = wallTime() - startTime
         } else if (pauseTime != 0L) {
-            pauseDuration += (currentTime() - pauseTime).coerceAtLeast(0L)
+            val resumedAt = currentTime()
+            pauseDuration += (resumedAt - pauseTime).coerceAtLeast(0L)
+            wallTimeOffset = wallTime() - resumedAt
             pauseTime = 0L
         }
     }
@@ -216,7 +229,7 @@ class TimerManager(
      * @param setDoNotDisturb Called to enable/disable Do Not Disturb
      * @param onStateChanged Called after the toggle completes (e.g., to update QS tile)
      */
-    fun toggleTimer(
+    suspend fun toggleTimer(
         scope: CoroutineScope,
         onPause: (remainingTime: Long) -> Unit,
         onStart: () -> Unit,
@@ -226,31 +239,38 @@ class TimerManager(
         setDoNotDisturb: (Boolean) -> Unit,
         onStateChanged: () -> Unit,
     ) {
-        // A session whose loop died with its service only looks like it is running, so take it
-        // over instead of pausing it. Pausing would leave the button doing nothing visible.
-        if (_timerState.value.timerRunning && timerJob?.isActive == true) {
-            pauseTime = currentTime()
-            val remaining = remainingInInterval()
-            time = remaining
-            setDoNotDisturb(false)
-            onPause(remaining)
-            _timerState.update { currentState ->
-                currentState.copy(
-                    timerRunning = false,
-                    timeStr = remainingStr(currentState, remaining)
-                )
+        expiryLock.withLock {
+            saveLock.withLock {
+                // A session whose loop died with its service only looks like it is running.
+                // Take it over so a tap starts the loop again.
+                if (_timerState.value.timerRunning && timerJob?.isActive == true) {
+                    pauseTime = currentTime()
+                    val remaining = remainingInInterval()
+                    time = remaining
+                    setDoNotDisturb(false)
+                    onPause(remaining)
+                    _timerState.update { currentState ->
+                        currentState.copy(
+                            timerRunning = false,
+                            timeStr = remainingStr(currentState, remaining)
+                        )
+                    }
+                    updateExpiryAlarm()
+                    saveElapsedTime()
+                    persist()
+                } else {
+                    if (_timerState.value.timerMode == TimerMode.FOCUS) setDoNotDisturb(true)
+                    else setDoNotDisturb(false)
+                    onStart()
+                    _timerState.update { it.copy(timerRunning = true) }
+                    // A restored pause may still have time to save if the process died mid-write.
+                    if (pauseTime != 0L) saveElapsedTime()
+                    resumeInterval()
+                    updateExpiryAlarm()
+                    persist()
+                    startTimerLoop(scope, onTick, onTimerExpired, onSkipComplete, setDoNotDisturb)
+                }
             }
-            updateExpiryAlarm()
-            persist()
-        } else {
-            if (_timerState.value.timerMode == TimerMode.FOCUS) setDoNotDisturb(true)
-            else setDoNotDisturb(false)
-            onStart()
-            _timerState.update { it.copy(timerRunning = true) }
-            resumeInterval()
-            updateExpiryAlarm()
-            persist()
-            startTimerLoop(scope, onTick, onTimerExpired, onSkipComplete, setDoNotDisturb)
         }
 
         onStateChanged()
@@ -387,18 +407,30 @@ class TimerManager(
             else -> currentTopic.longBreakTime
         }
 
-        val elapsed = elapsedInInterval().coerceAtMost(intervalDuration)
+        val clock = intervalClock()
+        val actualElapsed = elapsedInInterval(clock)
+        val elapsed = actualElapsed.coerceAtMost(intervalDuration)
         val duration = (elapsed - lastSavedDuration).coerceIn(0L, MAX_SAVED_DURATION)
 
-        if (duration > 0L) {
-            when (timerState.timerMode) {
-                TimerMode.FOCUS -> statRepository.addFocusTime(currentTopic.id, duration)
-
-                else -> statRepository.addBreakTime(currentTopic.id, duration)
-            }
+        if (duration <= 0L) {
+            lastSavedDuration = elapsed
+            return
         }
 
-        lastSavedDuration = elapsed
+        val endMillis = clock + wallTimeOffset - (actualElapsed - elapsed)
+        // Keep the save cursor in sync when cancelling the timer loop during a write.
+        withContext(NonCancellable) {
+            statRepository.recordTrackedTime(
+                TrackedInterval(
+                    topicId = currentTopic.id,
+                    startMillis = endMillis - duration,
+                    endMillis = endMillis,
+                    isFocus = timerState.timerMode == TimerMode.FOCUS
+                )
+            )
+            lastSavedDuration = elapsed
+            persist()
+        }
     }
 
     /**

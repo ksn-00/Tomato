@@ -42,6 +42,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.MaterialTheme.shapes
 import androidx.compose.material3.MaterialTheme.typography
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -82,6 +83,7 @@ import org.nsh07.pomodoro.ui.theme.TomatoShapeDefaults.topListItemShape
 import org.nsh07.pomodoro.utils.millisecondsToHoursMinutes
 import tomato.shared.generated.resources.Res
 import tomato.shared.generated.resources.break_
+import tomato.shared.generated.resources.daily_breakdown
 import tomato.shared.generated.resources.focus
 import tomato.shared.generated.resources.focus_per_day_avg
 import tomato.shared.generated.resources.last_month
@@ -243,6 +245,15 @@ fun SharedTransitionScope.StatsMainScreen(
                             )
                         }
                     }
+                }
+            }
+
+            item {
+                OutlinedButton(
+                    onClick = { onNavigate(Screen.Stats.DailyBreakdown) },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                ) {
+                    Text(stringResource(Res.string.daily_breakdown))
                 }
             }
 

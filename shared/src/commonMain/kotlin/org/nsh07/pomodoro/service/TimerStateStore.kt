@@ -25,7 +25,8 @@ data class PersistedTimerState(
     val pauseDuration: Long,
     val lastSavedDuration: Long,
     val timerRunning: Boolean,
-    val infiniteFocus: Boolean
+    val infiniteFocus: Boolean,
+    val wallTimeOffset: Long? = null
 )
 
 /** Keeps the running session across process death. Both operations must be synchronous. */

@@ -90,7 +90,9 @@ class TimerManagerTest {
             while (stateRepository.timerState.value.totalTime != topic.focusTime) yield()
         }
         scheduledExpiry = null
-        return TimerManager(stateRepository, statRepository, { clock }, stateStore) {
+        return TimerManager(
+            stateRepository, statRepository, { clock }, stateStore, wallTime = { EPOCH_OFFSET + clock }
+        ) {
             scheduledExpiry = it
         }.also { withTimeout(TIMEOUT.milliseconds) { it.awaitRestore() } }
     }
@@ -112,16 +114,22 @@ class TimerManagerTest {
     @Test
     fun `paused time is not counted`() = runBlocking {
         timerManager.toggle()
+        val startedAt = EPOCH_OFFSET + clock
         clock += 10 * MINUTE
 
         timerManager.toggle() // pause
         clock += 3 * 60 * MINUTE // the user goes away for three hours
 
         timerManager.toggle() // resume
+        val resumedAt = EPOCH_OFFSET + clock
         clock += 5 * MINUTE
 
         timerManager.saveTimeToDb()
         assertEquals(15 * MINUTE, statRepository.focusTime)
+        assertEquals(
+            listOf(startedAt to startedAt + 10 * MINUTE, resumedAt to resumedAt + 5 * MINUTE),
+            statRepository.trackedIntervals.map { it.startMillis to it.endMillis }
+        )
     }
 
     @Test
@@ -220,10 +228,14 @@ class TimerManagerTest {
     @Test
     fun `an interval records at most its own length`() = runBlocking {
         timerManager.toggle()
+        val startedAt = EPOCH_OFFSET + clock
         clock += 3 * 60 * MINUTE // the timer loop dies and three hours pass
 
         timerManager.saveTimeToDb()
         assertEquals(topic.focusTime, statRepository.focusTime)
+        val interval = statRepository.trackedIntervals.single()
+        assertEquals(startedAt, interval.startMillis)
+        assertEquals(startedAt + topic.focusTime, interval.endMillis)
     }
 
     @Test
@@ -482,7 +494,7 @@ class TimerManagerTest {
         assertNull(scheduledExpiry)
     }
 
-    private fun TimerManager.toggle(scope: CoroutineScope = loopScope) = toggleTimer(
+    private suspend fun TimerManager.toggle(scope: CoroutineScope = loopScope) = toggleTimer(
         scope = scope,
         onPause = {},
         onStart = {},
@@ -500,6 +512,7 @@ class TimerManagerTest {
         expireIntervalIfDue(onTimerExpired = {}, onSkipComplete = {}, setDoNotDisturb = {})
 
     private companion object {
+        const val EPOCH_OFFSET = 1_796_726_400_000L
         const val MINUTE = 60_000L
         const val TIMEOUT = 5_000L
     }

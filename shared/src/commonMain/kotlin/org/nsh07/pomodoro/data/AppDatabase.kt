@@ -23,10 +23,11 @@ import androidx.room3.Database
 import androidx.room3.RoomDatabase
 
 @Database(
-    entities = [IntPreference::class, BooleanPreference::class, StringPreference::class, Stat::class, Topic::class],
-    version = 3,
+    entities = [IntPreference::class, BooleanPreference::class, StringPreference::class, Stat::class, Topic::class, TrackedInterval::class],
+    version = 5,
     autoMigrations = [
-        AutoMigration(from = 1, to = 2)
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 3, to = 4)
     ]
 )
 @ColumnTypeConverters(LocalDateConverter::class, ComposeColorConverter::class)

@@ -27,6 +27,8 @@ import kotlinx.coroutines.runBlocking
 import org.nsh07.pomodoro.data.Topic.Companion.DEFAULT_TOPIC_ID
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -51,6 +53,47 @@ class MigrationTest {
     @AfterTest
     fun deleteTestDatabase() {
         databaseDirectory.deleteRecursively()
+    }
+
+    @Test
+    fun `migrating 1 to 5 creates the daily breakdown table`(): Unit = runBlocking {
+        helper.createDatabase(1).close()
+
+        helper.runMigrationsAndValidate(5, listOf(MIGRATION_2_3, MIGRATION_4_5)).use { db ->
+            db.prepare("SELECT COUNT(*) FROM tracked_interval").use { statement ->
+                assertTrue(statement.step())
+                assertEquals(0L, statement.getLong(0))
+            }
+        }
+    }
+
+    @Test
+    fun `migrating 4 to 5 credits both days of a timer run without duplicating focus`(): Unit = runBlocking {
+        val cutoff = ZonedDateTime.of(2026, 12, 8, 5, 0, 0, 0, ZoneId.systemDefault())
+        val date = cutoff.toLocalDate()
+        val switch = cutoff.toInstant().toEpochMilli()
+        helper.createDatabase(4).use { db ->
+            SeedDefaultTopicCallback.onCreate(db)
+            db.execSQL("INSERT INTO stat VALUES ('$date', 1, 120000, 90000, 0, 0, 30000)")
+            db.execSQL("""
+                INSERT INTO tracked_interval (topicId, startMillis, endMillis, isFocus)
+                VALUES (1, ${switch - 60_000}, ${switch + 60_000}, 1)
+            """.trimIndent())
+        }
+
+        helper.runMigrationsAndValidate(5, listOf(MIGRATION_4_5)).use { db ->
+            db.prepare("SELECT date, focusTimeQ1, focusTimeQ2, breakTime FROM stat ORDER BY date").use {
+                assertTrue(it.step())
+                assertEquals(date.minusDays(1).toString(), it.getText(0))
+                assertEquals(60_000L, it.getLong(1))
+                assertTrue(it.step())
+                assertEquals(date.toString(), it.getText(0))
+                assertEquals(60_000L, it.getLong(1))
+                assertEquals(90_000L, it.getLong(2))
+                assertEquals(30_000L, it.getLong(3))
+                assertFalse(it.step())
+            }
+        }
     }
 
     @Test

@@ -152,11 +152,14 @@ class TopicDaoTest : DatabaseTest() {
         statDao.insertStat(stat("2026-03-12", source.id, 10, 20, 30, 40, 50))
         statDao.insertStat(stat("2026-03-13", source.id, 100, 0, 0, 0, 0))
 
+        statDao.insertTrackedInterval(TrackedInterval(source.id, 1000, 4000, true))
+
         val before = statDao.getAllTimeTotalFocusTime().first()
 
         topicDao.deleteTopicMergingStats(source, target.id)
 
         assertEquals(before, statDao.getAllTimeTotalFocusTime().first())
+        assertEquals(target.id, statDao.observeTrackedIntervals().first().single().topicId)
     }
 
     @Test

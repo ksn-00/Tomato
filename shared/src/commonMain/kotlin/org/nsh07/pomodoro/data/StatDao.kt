@@ -189,6 +189,88 @@ interface StatDao {
     @Query("SELECT SUM(focusTimeQ1 + focusTimeQ2 + focusTimeQ3 + focusTimeQ4) FROM stat")
     fun getAllTimeTotalFocusTime(): Flow<Long?>
 
+    @Insert
+    suspend fun insertTrackedInterval(interval: TrackedInterval)
+
+    @Transaction
+    suspend fun recordTrackedTime(interval: TrackedInterval, stat: Stat) {
+        insertTrackedInterval(interval)
+        applyStatTimes(stat)
+    }
+
+    @Transaction
+    suspend fun recordFocusIntervals(intervals: List<TrackedInterval>) {
+        for (interval in intervals) {
+            insertTrackedInterval(interval)
+            applyStatTimes(checkNotNull(interval.focusStats(interval.endMillis - interval.startMillis)))
+        }
+    }
+
+    suspend fun applyStatTimes(stat: Stat) {
+        insertDefaultStatTimes(stat.date, stat.topicId)
+        updateStatTimes(
+            stat.date, stat.topicId, stat.focusTimeQ1, stat.focusTimeQ2,
+            stat.focusTimeQ3, stat.focusTimeQ4, stat.breakTime
+        )
+    }
+
+    @Query("SELECT * FROM tracked_interval ORDER BY startMillis, id")
+    fun observeTrackedIntervals(): Flow<List<TrackedInterval>>
+
+    @Query("SELECT * FROM tracked_interval WHERE isFocus = 1 ORDER BY startMillis, id")
+    fun observeFocusIntervals(): Flow<List<TrackedInterval>>
+
+    @Query("SELECT * FROM tracked_interval WHERE id = :id")
+    suspend fun getTrackedInterval(id: Long): TrackedInterval?
+
+    @Query("DELETE FROM tracked_interval WHERE id = :id")
+    suspend fun deleteTrackedInterval(id: Long)
+
+    @Query(
+        """
+        DELETE FROM stat WHERE date = :date AND topicId = :topicId
+            AND focusTimeQ1 = 0 AND focusTimeQ2 = 0 AND focusTimeQ3 = 0 AND focusTimeQ4 = 0
+            AND breakTime = 0
+        """
+    )
+    suspend fun deleteEmptyStat(date: LocalDate, topicId: Long)
+
+    @Transaction
+    suspend fun replaceDailyFocusInterval(
+        interval: DailyFocusInterval,
+        replacement: List<TrackedInterval>
+    ): Boolean {
+        if (interval.records.any { getTrackedInterval(it.id) != it }) return false
+
+        for (record in interval.records) {
+            val removedStart = maxOf(record.startMillis, interval.startMillis)
+            val removedEnd = minOf(record.endMillis, interval.endMillis)
+            record.focusStats(removedStart - removedEnd)?.let {
+                applyStatTimes(it)
+                deleteEmptyStat(it.date, it.topicId)
+            }
+            deleteTrackedInterval(record.id)
+            // A timer save can span the day switch. Keep the portion outside the selected day.
+            if (record.startMillis < interval.startMillis) {
+                insertTrackedInterval(record.copy(id = 0, endMillis = interval.startMillis))
+            }
+            if (record.endMillis > interval.endMillis) {
+                insertTrackedInterval(record.copy(id = 0, startMillis = interval.endMillis))
+            }
+        }
+        recordFocusIntervals(replacement)
+        return true
+    }
+
+    @Query("DELETE FROM tracked_interval")
+    suspend fun clearTrackedIntervals()
+
+    @Transaction
+    suspend fun clearStatsAndIntervals() {
+        clearAll()
+        clearTrackedIntervals()
+    }
+
     @Query("DELETE FROM stat")
     suspend fun clearAll()
 }

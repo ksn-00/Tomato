@@ -22,11 +22,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Context.NOTIFICATION_SERVICE
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC
 import androidx.core.app.NotificationManagerCompat
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import org.koin.dsl.bind
@@ -49,12 +52,27 @@ import org.nsh07.pomodoro.service.TimerHelper
 import org.nsh07.pomodoro.service.TimerManager
 import org.nsh07.pomodoro.service.TimerStateStore
 import org.nsh07.pomodoro.service.addTimerActions
+import org.nsh07.pomodoro.widget.HistoryAppWidget
+import org.nsh07.pomodoro.widget.TodayAppWidget
 
 val servicesModule = module {
     single<CoroutineDispatcher> { Dispatchers.IO }
 
     single<AppInfo> { create(::createAppInfo) }
-    single { AppStatRepository(get(), get(), get()) } bind StatRepository::class
+    single {
+        val context = get<Context>()
+        AppStatRepository(get(), get(), get(), onFocusHistoryChanged = {
+            for (widget in listOf(TodayAppWidget(), HistoryAppWidget())) {
+                try {
+                    widget.updateAll(context)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("Tomato", "Could not refresh a statistics widget", error)
+                }
+            }
+        })
+    } bind StatRepository::class
     single<AppTopicRepository>() bind TopicRepository::class
     single<AppPreferenceRepository>() bind PreferenceRepository::class
     single<StateRepository>()
@@ -67,7 +85,7 @@ val servicesModule = module {
             get(),
             SystemClock::elapsedRealtime,
             get<TimerStateStore>(),
-            get<ExpiryAlarmScheduler>()::set
+            setExpiryAlarm = get<ExpiryAlarmScheduler>()::set
         )
     }
 

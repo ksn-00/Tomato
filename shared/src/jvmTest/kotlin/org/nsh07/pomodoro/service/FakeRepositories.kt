@@ -24,12 +24,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import org.nsh07.pomodoro.data.DailyFocusInterval
 import org.nsh07.pomodoro.data.PreferenceRepository
 import org.nsh07.pomodoro.data.Stat
 import org.nsh07.pomodoro.data.StatRepository
 import org.nsh07.pomodoro.data.StatTime
 import org.nsh07.pomodoro.data.Topic
 import org.nsh07.pomodoro.data.TopicRepository
+import org.nsh07.pomodoro.data.TrackedInterval
 import java.time.LocalDate
 
 /** In-memory [StatRepository] that records the totals written to it */
@@ -50,6 +52,27 @@ class FakeStatRepository : StatRepository {
     override suspend fun addBreakTime(topicId: Long, breakTime: Long) {
         this.breakTime += breakTime
     }
+
+    val trackedIntervals = mutableListOf<TrackedInterval>()
+
+    override suspend fun recordTrackedTime(interval: TrackedInterval) {
+        trackedIntervals += interval
+        val duration = interval.endMillis - interval.startMillis
+        if (interval.isFocus) addFocusTime(interval.topicId, duration)
+        else addBreakTime(interval.topicId, duration)
+    }
+
+    override fun observeDailyBreakdown(): Flow<Map<LocalDate, List<DailyFocusInterval>>> =
+        flowOf(emptyMap())
+
+    override suspend fun saveFocusInterval(
+        original: DailyFocusInterval?,
+        startMillis: Long,
+        endMillis: Long
+    ): Boolean = error("Daily breakdown editing is not used by timer tests")
+
+    override suspend fun deleteFocusInterval(interval: DailyFocusInterval): Boolean =
+        error("Daily breakdown editing is not used by timer tests")
 
     override fun observeToday(): Flow<LocalDate> = flowOf(LocalDate.now())
 

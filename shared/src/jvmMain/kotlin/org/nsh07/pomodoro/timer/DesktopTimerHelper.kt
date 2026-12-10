@@ -59,9 +59,9 @@ class DesktopTimerHelper(
                 )
             }
 
-            TimerAction.StopAlarm -> stopAlarm()
+            TimerAction.StopAlarm -> skipScope.launch { stopAlarm() }
 
-            TimerAction.ToggleTimer -> toggleTimer()
+            TimerAction.ToggleTimer -> skipScope.launch { toggleTimer() }
 
             TimerAction.UndoReset -> timerManager.undoReset()
 
@@ -71,7 +71,7 @@ class DesktopTimerHelper(
         }
     }
 
-    private fun toggleTimer() {
+    private suspend fun toggleTimer() {
         timerManager.toggleTimer(
             scope = timerScope,
             onPause = { showTimerNotification() },
@@ -115,7 +115,7 @@ class DesktopTimerHelper(
         }
     }
 
-    private fun stopAlarm(fromAutoStop: Boolean = false) {
+    private suspend fun stopAlarm(fromAutoStop: Boolean = false) {
         val settingsState = _settingsState.value
         autoAlarmStopScope?.cancel()
 

@@ -52,6 +52,7 @@ interface TopicDao {
                 breakTime = stat.breakTime
             ) else moveStat(date = stat.date, fromTopicId = topic.id, toTopicId = targetTopicId)
         }
+        moveTrackedIntervals(fromTopicId = topic.id, toTopicId = targetTopicId)
         deleteTopic(topic)
     }
 
@@ -84,6 +85,9 @@ interface TopicDao {
 
     @Query("UPDATE stat SET topicId = :toTopicId WHERE date = :date AND topicId = :fromTopicId")
     suspend fun moveStat(date: LocalDate, fromTopicId: Long, toTopicId: Long)
+
+    @Query("UPDATE tracked_interval SET topicId = :toTopicId WHERE topicId = :fromTopicId")
+    suspend fun moveTrackedIntervals(fromTopicId: Long, toTopicId: Long)
 
     @Query("SELECT * FROM topic ORDER BY name ASC")
     fun getAllTopics(): Flow<List<Topic>>

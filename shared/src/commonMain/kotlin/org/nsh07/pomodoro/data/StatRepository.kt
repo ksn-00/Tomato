@@ -21,9 +21,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
@@ -47,6 +49,14 @@ interface StatRepository {
     suspend fun addFocusTime(topicId: Long, focusTime: Long)
 
     suspend fun addBreakTime(topicId: Long, breakTime: Long)
+
+    suspend fun recordTrackedTime(interval: TrackedInterval)
+
+    fun observeDailyBreakdown(): Flow<Map<LocalDate, List<DailyFocusInterval>>>
+
+    suspend fun saveFocusInterval(original: DailyFocusInterval?, startMillis: Long, endMillis: Long): Boolean
+
+    suspend fun deleteFocusInterval(interval: DailyFocusInterval): Boolean
 
     /** The current statistics date, updated when the configured cutoff takes effect. */
     fun observeToday(): Flow<LocalDate>
@@ -72,6 +82,7 @@ class AppStatRepository(
     private val statDao: StatDao,
     private val ioDispatcher: CoroutineDispatcher,
     private val stateRepository: StateRepository,
+    private val onFocusHistoryChanged: suspend () -> Unit = {},
     private val now: () -> ZonedDateTime = { ZonedDateTime.now() }
 ) : StatRepository {
     override suspend fun insertStat(stat: Stat) = statDao.insertStat(stat)
@@ -86,6 +97,47 @@ class AppStatRepository(
     override suspend fun addBreakTime(topicId: Long, breakTime: Long) =
         withContext(ioDispatcher) {
             addStatTimes(statForTime(topicId, breakTime, isFocus = false))
+        }
+
+    override suspend fun recordTrackedTime(interval: TrackedInterval) =
+        withContext(ioDispatcher) {
+            if (interval.isFocus) {
+                statDao.recordFocusIntervals(interval.inStatsBuckets(loadDaySwitchMinutes(), now().zone))
+            } else {
+                val stat = statForTime(interval.topicId, interval.endMillis - interval.startMillis, isFocus = false)
+                statDao.recordTrackedTime(interval, stat)
+            }
+        }
+
+    override fun observeDailyBreakdown(): Flow<Map<LocalDate, List<DailyFocusInterval>>> =
+        combine(statDao.observeFocusIntervals(), observeDaySwitchMinutes()) { intervals, minutes ->
+            intervals.dailyFocusBreakdown(minutes, ZoneId.systemDefault())
+        }.flowOn(ioDispatcher)
+
+    override suspend fun saveFocusInterval(
+        original: DailyFocusInterval?,
+        startMillis: Long,
+        endMillis: Long
+    ): Boolean = withContext(ioDispatcher) {
+        require(startMillis < endMillis)
+        val replacement = TrackedInterval(
+            original?.topicId ?: Topic.DEFAULT_TOPIC_ID, startMillis, endMillis, isFocus = true
+        ).inStatsBuckets(loadDaySwitchMinutes(), ZoneId.systemDefault())
+        val saved = if (original == null) {
+            statDao.recordFocusIntervals(replacement)
+            true
+        } else {
+            statDao.replaceDailyFocusInterval(original, replacement)
+        }
+        if (saved) onFocusHistoryChanged()
+        saved
+    }
+
+    override suspend fun deleteFocusInterval(interval: DailyFocusInterval): Boolean =
+        withContext(ioDispatcher) {
+            val deleted = statDao.replaceDailyFocusInterval(interval, emptyList())
+            if (deleted) onFocusHistoryChanged()
+            deleted
         }
 
     private suspend fun statForTime(topicId: Long, duration: Long, isFocus: Boolean): Stat {
@@ -162,7 +214,7 @@ class AppStatRepository(
 
     override suspend fun getLastDate(): LocalDate? = statDao.getLastDate()
 
-    override suspend fun deleteAllStats() = statDao.clearAll()
+    override suspend fun deleteAllStats() = statDao.clearStatsAndIntervals()
 }
 
 internal fun ZonedDateTime.statDate(daySwitchMinutes: Int): LocalDate {

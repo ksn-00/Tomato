@@ -21,6 +21,8 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.material3.MaterialTheme.typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
@@ -81,14 +83,18 @@ class HistoryAppWidget : GlanceAppWidget(), KoinComponent {
         id: GlanceId
     ) {
         val statRepository: StatRepository = get()
-        val history = statRepository.getLastNDaysStats(30).first().reversed()
+        val stats = statRepository.getLastNDaysStats(30)
+        val initial = stats.first()
 
         provideContent {
             val size = LocalSize.current
-            val history = history.takeLast(((size.width.value - 32) / 24).toInt())
+            val history by stats.collectAsState(initial)
+            val visibleHistory = history.take(((size.width.value - 32) / 24).toInt().coerceAtLeast(0))
+                .asReversed()
             key(size) {
                 GlanceTheme {
-                    Content(history, history.maxBy { it.totalFocusTime() }.totalFocusTime())
+                    val maxFocus = visibleHistory.maxOfOrNull { it.totalFocusTime() } ?: 0L
+                    Content(visibleHistory, maxFocus.coerceAtLeast(1L))
                 }
             }
         }

@@ -22,6 +22,8 @@ import androidx.room3.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import org.nsh07.pomodoro.data.Topic.Companion.defaultTopic
+import java.time.Instant
+import java.time.ZoneId
 
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override suspend fun migrate(connection: SQLiteConnection) {
@@ -96,5 +98,106 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         // Clean up migrated settings from global preference tables
         connection.execSQL("DELETE FROM int_preference WHERE key IN ('focus_time', 'short_break_time', 'long_break_time', 'session_length')")
         connection.execSQL("DELETE FROM boolean_preference WHERE key IN ('autostart_next_session', 'dnd_enabled')")
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE tracked_interval ADD COLUMN statsDate TEXT")
+        connection.execSQL("ALTER TABLE tracked_interval ADD COLUMN statsQuarter INTEGER")
+
+        val minutes = connection.prepare("SELECT value FROM int_preference WHERE key = 'day_switch_time'").use {
+            if (it.step()) it.getLong(0).toInt() else 300
+        }
+        val zone = ZoneId.systemDefault()
+        val intervals = connection.prepare(
+            "SELECT topicId, startMillis, endMillis, id FROM tracked_interval WHERE isFocus = 1 ORDER BY id"
+        ).use { rows ->
+            buildList {
+                while (rows.step()) {
+                    add(TrackedInterval(rows.getLong(0), rows.getLong(1), rows.getLong(2), true, rows.getLong(3)))
+                }
+            }
+        }
+
+        // Version 4 booked timer saves at save time and also allowed log-only rows.
+        // Use the interval end to identify the likely old bucket. Never subtract more than
+        // was in that bucket before migration, or touch a different bucket to find a match.
+        val remaining = mutableMapOf<Triple<String, Long, Int>, Long>()
+        val migrated = mutableListOf<TrackedInterval>()
+        for (interval in intervals) {
+            val duration = interval.endMillis - interval.startMillis
+            if (duration <= 0) continue
+            val end = Instant.ofEpochMilli(interval.endMillis).atZone(zone)
+            val date = end.statDate(minutes).toString()
+            val quarter = ((end.toLocalTime().toSecondOfDay() - 1).coerceAtLeast(0) / (6 * 60 * 60)) + 1
+            val column = "focusTimeQ$quarter"
+            val key = Triple(date, interval.topicId, quarter)
+            val credit = remaining.getOrPut(key) {
+                connection.prepare("SELECT $column FROM stat WHERE date = ? AND topicId = ?").use {
+                    it.bindText(1, date)
+                    it.bindLong(2, interval.topicId)
+                    if (it.step()) it.getLong(0) else 0
+                }
+            }
+            // Without a matching balance, there is no reliable old contribution to reverse.
+            if (credit < duration) continue
+            remaining[key] = credit - duration
+            connection.prepare("UPDATE stat SET $column = $column - ? WHERE date = ? AND topicId = ?").use {
+                it.bindLong(1, duration)
+                it.bindText(2, date)
+                it.bindLong(3, interval.topicId)
+                it.step()
+            }
+            connection.prepare(
+                """
+                DELETE FROM stat WHERE date = ? AND topicId = ?
+                    AND focusTimeQ1 = 0 AND focusTimeQ2 = 0 AND focusTimeQ3 = 0 AND focusTimeQ4 = 0
+                    AND breakTime = 0
+                """.trimIndent()
+            ).use {
+                it.bindText(1, date)
+                it.bindLong(2, interval.topicId)
+                it.step()
+            }
+            connection.prepare("DELETE FROM tracked_interval WHERE id = ?").use {
+                it.bindLong(1, interval.id)
+                it.step()
+            }
+            migrated.addAll(interval.inStatsBuckets(minutes, zone))
+        }
+
+        for (interval in migrated) {
+            val date = checkNotNull(interval.statsDate).toString()
+            val quarter = checkNotNull(interval.statsQuarter)
+            connection.prepare(
+                "INSERT INTO tracked_interval (topicId, startMillis, endMillis, isFocus, statsDate, statsQuarter) VALUES (?, ?, ?, 1, ?, ?)"
+            ).use {
+                it.bindLong(1, interval.topicId)
+                it.bindLong(2, interval.startMillis)
+                it.bindLong(3, interval.endMillis)
+                it.bindText(4, date)
+                it.bindLong(5, quarter.toLong())
+                it.step()
+            }
+            connection.prepare(
+                """
+                INSERT OR IGNORE INTO stat (date, topicId, focusTimeQ1, focusTimeQ2, focusTimeQ3, focusTimeQ4, breakTime)
+                VALUES (?, ?, 0, 0, 0, 0, 0)
+                """.trimIndent()
+            ).use {
+                it.bindText(1, date)
+                it.bindLong(2, interval.topicId)
+                it.step()
+            }
+            val column = "focusTimeQ${quarter + 1}"
+            connection.prepare("UPDATE stat SET $column = $column + ? WHERE date = ? AND topicId = ?").use {
+                it.bindLong(1, interval.endMillis - interval.startMillis)
+                it.bindText(2, date)
+                it.bindLong(3, interval.topicId)
+                it.step()
+            }
+        }
+
     }
 }

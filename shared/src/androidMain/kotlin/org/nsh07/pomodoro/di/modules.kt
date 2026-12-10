@@ -30,6 +30,7 @@ import org.nsh07.pomodoro.data.AppDatabase
 import org.nsh07.pomodoro.data.AppTopicRepository
 import org.nsh07.pomodoro.data.BackupRestoreManager
 import org.nsh07.pomodoro.data.MIGRATION_2_3
+import org.nsh07.pomodoro.data.MIGRATION_4_5
 import org.nsh07.pomodoro.data.SeedDefaultTopicCallback
 import org.nsh07.pomodoro.data.TopicRepository
 import org.nsh07.pomodoro.ui.settingsScreen.screens.backupRestore.viewModel.BackupRestoreViewModel
@@ -64,7 +65,7 @@ private fun createDatabase(context: Context): AppDatabase {
             AppDatabase::class.java,
             BuildKonfig.DATABASE_NAME
         )
-        .addMigrations(MIGRATION_2_3)
+        .addMigrations(MIGRATION_2_3, MIGRATION_4_5)
         .addCallback(SeedDefaultTopicCallback)
         .build()
 }

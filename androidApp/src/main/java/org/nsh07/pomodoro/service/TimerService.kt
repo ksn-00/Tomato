@@ -223,7 +223,7 @@ class TimerService : Service(), KoinComponent {
         updateWidget()
     }
 
-    private fun toggleTimer() {
+    private suspend fun toggleTimer() {
         updateProgressSegments()
         timerManager.toggleTimer(
             scope = timerScope,

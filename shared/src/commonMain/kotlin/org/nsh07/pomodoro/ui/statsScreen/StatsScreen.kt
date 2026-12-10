@@ -56,6 +56,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.nsh07.pomodoro.ui.Screen
 import org.nsh07.pomodoro.ui.calculatePaneScaffoldDirective
 import org.nsh07.pomodoro.ui.settingsScreen.DetailPlaceholder
+import org.nsh07.pomodoro.ui.statsScreen.screens.DailyBreakdownScreen
 import org.nsh07.pomodoro.ui.statsScreen.screens.LastMonthScreen
 import org.nsh07.pomodoro.ui.statsScreen.screens.LastWeekScreen
 import org.nsh07.pomodoro.ui.statsScreen.screens.LastYearScreen
@@ -160,6 +161,17 @@ fun StatsScreenRoot(
                                 else backStack[backStack.lastIndex] = it
                             },
                             modifier = modifier
+                        )
+                    }
+
+                    entry<Screen.Stats.DailyBreakdown>(metadata = detailPane()) {
+                        val days by viewModel.dailyBreakdown.collectAsStateWithLifecycle(null)
+                        DailyBreakdownScreen(
+                            days = days,
+                            contentPadding = contentPadding,
+                            onBack = backStack::onBack,
+                            onSave = viewModel::saveFocusInterval,
+                            onDelete = viewModel::deleteFocusInterval
                         )
                     }
 
