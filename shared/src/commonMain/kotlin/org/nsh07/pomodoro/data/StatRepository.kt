@@ -18,11 +18,21 @@
 package org.nsh07.pomodoro.data
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 import org.nsh07.pomodoro.utils.androidSdkVersionAtLeast
+import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * Interface for reading/writing statistics to the app's database. Ideally, writing should be done
@@ -37,6 +47,9 @@ interface StatRepository {
     suspend fun addFocusTime(topicId: Long, focusTime: Long)
 
     suspend fun addBreakTime(topicId: Long, breakTime: Long)
+
+    /** The current statistics date, updated when the configured cutoff takes effect. */
+    fun observeToday(): Flow<LocalDate>
 
     fun getTodayStat(): Flow<Stat?>
 
@@ -54,9 +67,12 @@ interface StatRepository {
 /**
  * See [StatRepository] for more details
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppStatRepository(
     private val statDao: StatDao,
-    private val ioDispatcher: CoroutineDispatcher
+    private val ioDispatcher: CoroutineDispatcher,
+    private val stateRepository: StateRepository,
+    private val now: () -> ZonedDateTime = { ZonedDateTime.now() }
 ) : StatRepository {
     override suspend fun insertStat(stat: Stat) = statDao.insertStat(stat)
 
@@ -64,76 +80,76 @@ class AppStatRepository(
 
     override suspend fun addFocusTime(topicId: Long, focusTime: Long) =
         withContext(ioDispatcher) {
-            val currentTime = LocalTime.now().toSecondOfDay()
-            val secondsInDay = 24 * 60 * 60
-
-            val quarter = when (currentTime) {
-                in 0..(secondsInDay / 4) -> 1
-                in (secondsInDay / 4)..(secondsInDay / 2) -> 2
-                in (secondsInDay / 2)..(3 * secondsInDay / 4) -> 3
-                else -> 4
-            }
-
-            addStatTimes(
-                date = LocalDate.now(),
-                topicId = topicId,
-                focusTimeQ1 = if (quarter == 1) focusTime else 0,
-                focusTimeQ2 = if (quarter == 2) focusTime else 0,
-                focusTimeQ3 = if (quarter == 3) focusTime else 0,
-                focusTimeQ4 = if (quarter == 4) focusTime else 0,
-                breakTime = 0
-            )
+            addStatTimes(statForTime(topicId, focusTime, isFocus = true))
         }
 
     override suspend fun addBreakTime(topicId: Long, breakTime: Long) =
         withContext(ioDispatcher) {
-            addStatTimes(
-                date = LocalDate.now(),
-                topicId = topicId,
-                focusTimeQ1 = 0,
-                focusTimeQ2 = 0,
-                focusTimeQ3 = 0,
-                focusTimeQ4 = 0,
-                breakTime = breakTime
-            )
+            addStatTimes(statForTime(topicId, breakTime, isFocus = false))
         }
 
-    private suspend fun addStatTimes(
-        date: LocalDate,
-        topicId: Long,
-        focusTimeQ1: Long,
-        focusTimeQ2: Long,
-        focusTimeQ3: Long,
-        focusTimeQ4: Long,
-        breakTime: Long
-    ) {
+    private suspend fun statForTime(topicId: Long, duration: Long, isFocus: Boolean): Stat {
+        val daySwitchMinutes = loadDaySwitchMinutes()
+        val timestamp = now()
+        val currentTime = timestamp.toLocalTime().toSecondOfDay()
+        val secondsInDay = 24 * 60 * 60
+        val quarter = when (currentTime) {
+            in 0..(secondsInDay / 4) -> 1
+            in (secondsInDay / 4)..(secondsInDay / 2) -> 2
+            in (secondsInDay / 2)..(3 * secondsInDay / 4) -> 3
+            else -> 4
+        }
+        val focusTime = if (isFocus) duration else 0
+        return Stat(
+            date = timestamp.statDate(daySwitchMinutes),
+            topicId = topicId,
+            focusTimeQ1 = if (quarter == 1) focusTime else 0,
+            focusTimeQ2 = if (quarter == 2) focusTime else 0,
+            focusTimeQ3 = if (quarter == 3) focusTime else 0,
+            focusTimeQ4 = if (quarter == 4) focusTime else 0,
+            breakTime = if (isFocus) 0 else duration
+        )
+    }
+
+    private suspend fun addStatTimes(stat: Stat) {
         if (androidSdkVersionAtLeast(30)) {
             statDao.addStatTimes(
-                date = date,
-                topicId = topicId,
-                focusTimeQ1 = focusTimeQ1,
-                focusTimeQ2 = focusTimeQ2,
-                focusTimeQ3 = focusTimeQ3,
-                focusTimeQ4 = focusTimeQ4,
-                breakTime = breakTime
+                stat.date, stat.topicId, stat.focusTimeQ1, stat.focusTimeQ2,
+                stat.focusTimeQ3, stat.focusTimeQ4, stat.breakTime
             )
         } else {
             statDao.addStatTimesLegacy(
-                date = date,
-                topicId = topicId,
-                focusTimeQ1 = focusTimeQ1,
-                focusTimeQ2 = focusTimeQ2,
-                focusTimeQ3 = focusTimeQ3,
-                focusTimeQ4 = focusTimeQ4,
-                breakTime = breakTime
+                stat.date, stat.topicId, stat.focusTimeQ1, stat.focusTimeQ2,
+                stat.focusTimeQ3, stat.focusTimeQ4, stat.breakTime
             )
         }
     }
 
-    override fun getTodayStat(): Flow<Stat?> {
-        val currentDate = LocalDate.now()
-        return statDao.getStat(currentDate)
+    private suspend fun loadDaySwitchMinutes(): Int {
+        stateRepository.topicLoaded.first { it }
+        return stateRepository.settingsState.value.daySwitchMinutes
     }
+
+    private fun observeDaySwitchMinutes(): Flow<Int> = stateRepository.settingsState
+        .onStart { stateRepository.topicLoaded.first { it } }
+        .map { it.daySwitchMinutes }
+        .distinctUntilChanged()
+
+    override fun observeToday(): Flow<LocalDate> = observeDaySwitchMinutes()
+        .transformLatest { minutes ->
+            while (true) {
+                val timestamp = now()
+                val today = timestamp.statDate(minutes)
+                emit(today)
+                val nextSwitch = today.plusDays(1).atDaySwitch(minutes, timestamp.zone)
+                val millisUntilSwitch = Duration.between(timestamp, nextSwitch).toMillis()
+                // Recheck periodically in case the wall clock or timezone changes.
+                delay(millisUntilSwitch.coerceIn(1L, 60_000L))
+            }
+        }
+        .distinctUntilChanged()
+
+    override fun getTodayStat(): Flow<Stat?> = observeToday().flatMapLatest(statDao::getStat)
 
     override fun getLastNDaysStats(n: Int): Flow<List<Stat>> =
         statDao.getLastNDaysStats(n)
@@ -148,3 +164,11 @@ class AppStatRepository(
 
     override suspend fun deleteAllStats() = statDao.clearAll()
 }
+
+internal fun ZonedDateTime.statDate(daySwitchMinutes: Int): LocalDate {
+    val date = toLocalDate()
+    return if (isBefore(date.atDaySwitch(daySwitchMinutes, zone))) date.minusDays(1) else date
+}
+
+internal fun LocalDate.atDaySwitch(minutes: Int, zone: ZoneId): ZonedDateTime =
+    atStartOfDay().plusMinutes(minutes.toLong()).atZone(zone)

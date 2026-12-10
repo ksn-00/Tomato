@@ -199,6 +199,21 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `saving a day switch time applies it and keeps it across reloads`() = runBlocking {
+        awaitUntil("settings to load") { stateRepository.topicLoaded.value }
+        assertEquals(5 * 60, viewModel.settingsState.value.daySwitchMinutes)
+
+        viewModel.onAction(SettingsAction.SaveDaySwitchTime(0))
+
+        awaitUntil("the midnight cutoff to be saved") {
+            viewModel.settingsState.value.daySwitchMinutes == 0 &&
+                    preferenceRepository.getIntPreference(SettingsKey.DAY_SWITCH_TIME.key) == 0
+        }
+        stateRepository.reloadSettings()
+        assertEquals(0, viewModel.settingsState.value.daySwitchMinutes)
+    }
+
+    @Test
     fun `saveSetting with Color key updates state and preference repository`() = runBlocking {
         val testColor = Color(0xFF3B82F6)
         viewModel.saveSetting(SettingsKey.COLOR_SCHEME, testColor)

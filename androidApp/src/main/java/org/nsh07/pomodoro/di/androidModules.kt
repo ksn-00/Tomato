@@ -54,7 +54,7 @@ val servicesModule = module {
     single<CoroutineDispatcher> { Dispatchers.IO }
 
     single<AppInfo> { create(::createAppInfo) }
-    single<AppStatRepository>() bind StatRepository::class
+    single { AppStatRepository(get(), get(), get()) } bind StatRepository::class
     single<AppTopicRepository>() bind TopicRepository::class
     single<AppPreferenceRepository>() bind PreferenceRepository::class
     single<StateRepository>()

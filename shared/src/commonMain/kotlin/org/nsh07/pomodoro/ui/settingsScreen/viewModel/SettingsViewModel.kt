@@ -163,6 +163,9 @@ class SettingsViewModel(
                 action.goal.toInt()
             )
 
+            is SettingsAction.SaveDaySwitchTime ->
+                saveSetting(SettingsKey.DAY_SWITCH_TIME, action.minutes)
+
             is SettingsAction.SaveVibrationOnDuration ->
                 saveSetting(SettingsKey.VIBRATION_ON_DURATION, action.duration.toInt())
 
@@ -389,10 +392,13 @@ class SettingsViewModel(
     }
 
     fun saveSetting(key: SettingsKey, value: Int) {
+        if (key == SettingsKey.DAY_SWITCH_TIME && value !in 0 until 24 * 60) return
+
         viewModelScope.launch {
             _settingsState.update { currentState ->
                 when (key) {
                     SettingsKey.FOCUS_GOAL -> currentState.copy(focusGoal = value.toLong())
+                    SettingsKey.DAY_SWITCH_TIME -> currentState.copy(daySwitchMinutes = value)
                     SettingsKey.VIBRATION_ON_DURATION -> currentState.copy(vibrationOnDuration = value.toLong())
                     SettingsKey.VIBRATION_OFF_DURATION -> currentState.copy(vibrationOffDuration = value.toLong())
                     SettingsKey.VIBRATION_AMPLITUDE -> currentState.copy(vibrationAmplitude = value)

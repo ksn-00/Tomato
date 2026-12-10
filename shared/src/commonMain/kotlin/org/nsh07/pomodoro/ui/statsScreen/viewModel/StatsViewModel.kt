@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -49,7 +50,6 @@ import org.nsh07.pomodoro.ui.settingsScreen.screens.sampleTopics
 import org.nsh07.pomodoro.utils.OS
 import org.nsh07.pomodoro.utils.currentOS
 import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -323,7 +323,7 @@ class StatsViewModel(
                 sampleTopics.take(5).forEach { topic ->
                     topicRepository.insertTopic(topic)
 
-                    val today = LocalDate.now().plusDays(1)
+                    val today = statRepository.observeToday().first().plusDays(1)
                     var it = today.minusDays(365)
 
                     while (it.isBefore(today)) {

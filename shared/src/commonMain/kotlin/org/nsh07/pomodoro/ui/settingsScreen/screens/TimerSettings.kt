@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -53,15 +54,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,14 +116,18 @@ import tomato.shared.generated.resources.always_on_display_desc
 import tomato.shared.generated.resources.aod
 import tomato.shared.generated.resources.arrow_back
 import tomato.shared.generated.resources.back
+import tomato.shared.generated.resources.cancel
 import tomato.shared.generated.resources.check
 import tomato.shared.generated.resources.clear
 import tomato.shared.generated.resources.create_new_topic
 import tomato.shared.generated.resources.daily_focus_goal
+import tomato.shared.generated.resources.day_switch_time
+import tomato.shared.generated.resources.day_switch_time_desc
 import tomato.shared.generated.resources.flag
 import tomato.shared.generated.resources.hours_and_minutes_format
 import tomato.shared.generated.resources.info
 import tomato.shared.generated.resources.mobile_lock_portrait
+import tomato.shared.generated.resources.ok
 import tomato.shared.generated.resources.pomodoro_info
 import tomato.shared.generated.resources.secure_aod
 import tomato.shared.generated.resources.secure_aod_desc
@@ -125,7 +135,10 @@ import tomato.shared.generated.resources.session_only_progress
 import tomato.shared.generated.resources.session_only_progress_desc
 import tomato.shared.generated.resources.settings
 import tomato.shared.generated.resources.timer
+import tomato.shared.generated.resources.timer_outlined
 import tomato.shared.generated.resources.view_day
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun TimerSettings(
@@ -184,6 +197,9 @@ fun TimerSettings(
         else topBarColors
 
         var showCreateTopicSheet by remember { mutableStateOf(false) }
+        var showDaySwitchDialog by rememberSaveable { mutableStateOf(false) }
+
+        val daySwitchTime = LocalTime.ofSecondOfDay(settingsState.daySwitchMinutes * 60L)
 
         Box(
             contentAlignment = Alignment.Center,
@@ -317,6 +333,22 @@ fun TimerSettings(
                             with(it.toLong()) {
                                 onAction(SettingsAction.SaveFocusGoal(this - (this % (30 * 60 * 1000))))
                             }
+                        }
+                    }
+                    item { Spacer(Modifier.height(12.dp)) }
+
+                    item {
+                        ListItem(
+                            onClick = { showDaySwitchDialog = true },
+                            modifier = Modifier.clip(shapes.large),
+                            leadingContent = { Icon(painterResource(Res.drawable.timer_outlined), null) },
+                            supportingContent = { Text(stringResource(Res.string.day_switch_time_desc)) },
+                            trailingContent = {
+                                Text(daySwitchTime.format(DateTimeFormatter.ofPattern("HH:mm")))
+                            },
+                            colors = listItemColors
+                        ) {
+                            Text(stringResource(Res.string.day_switch_time))
                         }
                     }
                     item { Spacer(Modifier.height(12.dp)) }
@@ -519,6 +551,33 @@ fun TimerSettings(
                     topics = topics,
                     setShowSheet = { showCreateTopicSheet = it },
                     onAction = onAction
+                )
+            }
+
+            if (showDaySwitchDialog) {
+                val time = rememberTimePickerState(
+                    initialHour = daySwitchTime.hour,
+                    initialMinute = daySwitchTime.minute,
+                    is24Hour = true
+                )
+                AlertDialog(
+                    onDismissRequest = { showDaySwitchDialog = false },
+                    title = { Text(stringResource(Res.string.day_switch_time)) },
+                    text = { TimeInput(state = time) },
+                    confirmButton = {
+                        TextButton(
+                            enabled = time.isInputValid,
+                            onClick = {
+                                onAction(SettingsAction.SaveDaySwitchTime(time.hour * 60 + time.minute))
+                                showDaySwitchDialog = false
+                            }
+                        ) { Text(stringResource(Res.string.ok)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDaySwitchDialog = false }) {
+                            Text(stringResource(Res.string.cancel))
+                        }
+                    }
                 )
             }
         }

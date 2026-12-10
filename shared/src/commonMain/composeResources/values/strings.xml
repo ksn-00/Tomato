@@ -138,6 +138,8 @@
     <string name="vibrate_desc">Vibrate when a timer completes</string>
     <string name="vibration_strength">Strength</string>
     <string name="daily_focus_goal">Daily focus goal</string>
+    <string name="day_switch_time">Day switch time</string>
+    <string name="day_switch_time_desc">New activity before this time counts toward the previous day.</string>
     <string name="milliseconds_format">%1$dms</string>
     <string name="backup_and_restore">Backup and restore</string>
     <string name="backup">Backup</string>

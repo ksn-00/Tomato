@@ -37,6 +37,7 @@ sealed interface SettingsAction {
     data class SaveColorScheme(val color: Color) : SettingsAction
 
     data class SaveFocusGoal(val goal: Long) : SettingsAction
+    data class SaveDaySwitchTime(val minutes: Int) : SettingsAction
 
     data class SaveVibrationOnDuration(val duration: Long) : SettingsAction
     data class SaveVibrationOffDuration(val duration: Long) : SettingsAction

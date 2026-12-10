@@ -85,7 +85,7 @@ class TodayAppWidget : GlanceAppWidget(), KoinComponent {
     ) {
         val statRepository: StatRepository = get()
         val stat = statRepository.getTodayStat().first()
-            ?: Stat(LocalDate.now(), Topic.DEFAULT_TOPIC_ID, 0, 0, 0, 0, 0)
+            ?: Stat(statRepository.observeToday().first(), Topic.DEFAULT_TOPIC_ID, 0, 0, 0, 0, 0)
 
         provideContent {
             key(LocalSize.current) {

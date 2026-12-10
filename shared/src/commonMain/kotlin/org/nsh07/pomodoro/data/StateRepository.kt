@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.nsh07.pomodoro.data.Topic.Companion.defaultTopic
 import org.nsh07.pomodoro.service.TimerStateSnapshot
+import org.nsh07.pomodoro.ui.settingsScreen.viewModel.SettingsKey
 import org.nsh07.pomodoro.ui.settingsScreen.viewModel.SettingsState
 import org.nsh07.pomodoro.ui.timerScreen.viewModel.TimerMode
 import org.nsh07.pomodoro.ui.timerScreen.viewModel.TimerState
@@ -104,6 +105,8 @@ class StateRepository(
         val focusGoal = preferenceRepository.getIntPreference("focus_goal")?.toLong()
             ?: preferenceRepository.saveIntPreference("focus_goal", defaults.focusGoal.toInt())
                 .toLong()
+        val daySwitchMinutes = preferenceRepository.getIntPreference(SettingsKey.DAY_SWITCH_TIME.key)
+            ?.takeIf { it in 0 until 24 * 60 } ?: defaults.daySwitchMinutes
 
         val alarmSoundUri = (
                 preferenceRepository.getStringPreference("alarm_sound")
@@ -172,6 +175,7 @@ class StateRepository(
         settingsState.update { currentState ->
             currentState.copy(
                 focusGoal = focusGoal,
+                daySwitchMinutes = daySwitchMinutes,
                 theme = theme,
                 colorScheme = colorScheme,
                 alarmSoundUri = alarmSoundUri,

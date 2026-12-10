@@ -51,6 +51,8 @@ class FakeStatRepository : StatRepository {
         this.breakTime += breakTime
     }
 
+    override fun observeToday(): Flow<LocalDate> = flowOf(LocalDate.now())
+
     override fun getTodayStat(): Flow<Stat?> = flowOf(null)
 
     override fun getLastNDaysStats(n: Int): Flow<List<Stat>> = flowOf(emptyList())

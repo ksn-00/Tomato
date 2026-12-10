@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,7 +38,6 @@ import org.nsh07.pomodoro.data.StateRepository
 import org.nsh07.pomodoro.data.TopicRepository
 import org.nsh07.pomodoro.service.TimerHelper
 import org.nsh07.pomodoro.ui.Screen
-import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -63,7 +63,7 @@ class TimerViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val topicIds = topicRepository.getTopicIds()
             var lastDate = statRepository.getLastDate()
-            val today = LocalDate.now()
+            val today = statRepository.observeToday().first()
 
             // Fills dates between today and lastDate with 0s to ensure continuous history
             if (lastDate != null) {

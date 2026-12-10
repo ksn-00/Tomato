@@ -40,6 +40,7 @@ data class SettingsState(
     val vibrationOffDuration: Long = 1000L,
     val vibrationAmplitude: Int = -1,
     val focusGoal: Long = 0L,
+    val daySwitchMinutes: Int = 5 * 60,
 
     val alarmSoundUri: String? = getDefaultAlarmTone(),
 
